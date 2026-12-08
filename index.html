@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Мои траты</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  /* Цвета берутся из темы Telegram, поэтому приложение само подстраивается под светлую/тёмную тему */
+  :root {
+    --bg: var(--tg-theme-secondary-bg-color, #f2f2f7);
+    --card: var(--tg-theme-section-bg-color, var(--tg-theme-bg-color, #ffffff));
+    --text: var(--tg-theme-text-color, #111111);
+    --hint: var(--tg-theme-hint-color, #8e8e93);
+    --accent: var(--tg-theme-button-color, #2f8cf5);
+    --accent-text: var(--tg-theme-button-text-color, #ffffff);
+    --danger: var(--tg-theme-destructive-text-color, #e5484d);
+    --line: rgba(128, 128, 128, 0.18);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 520px; margin: 0 auto; padding: 12px 12px 40px; }
+  .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
+
+  /* Шапка с месяцем и суммой */
+  .month-nav { display: flex; align-items: center; justify-content: space-between; }
+  .month-nav button {
+    width: 36px; height: 36px; border: 0; border-radius: 50%;
+    background: var(--bg); color: var(--text); font-size: 20px; cursor: pointer;
+  }
+  .month-nav button:disabled { opacity: 0.3; }
+  .month-title { font-weight: 600; }
+  .total { text-align: center; margin-top: 10px; }
+  .total .sum { font-size: 34px; font-weight: 700; letter-spacing: -0.5px; }
+  .total .sub { color: var(--hint); font-size: 14px; margin-top: 2px; }
+  .cur-switch { display: flex; justify-content: center; gap: 8px; margin-top: 14px; }
+  .cur-switch button {
+    min-width: 56px; border: 0; border-radius: 18px; padding: 7px 14px; cursor: pointer;
+    background: var(--bg); color: var(--text); font-size: 15px; font-weight: 600;
+  }
+  .cur-switch button.active { background: var(--accent); color: var(--accent-text); }
+  .rate-line { text-align: center; color: var(--hint); font-size: 12px; margin-top: 8px; }
+  .conv-hint { text-align: center; color: var(--hint); font-size: 14px; min-height: 19px; }
+
+  /* Вкладки */
+  .tabs { display: flex; background: var(--card); border-radius: 12px; padding: 4px; margin-bottom: 12px; }
+  .tabs button {
+    flex: 1; border: 0; background: transparent; color: var(--hint);
+    padding: 9px 0; border-radius: 9px; font-size: 15px; font-weight: 500; cursor: pointer;
+  }
+  .tabs button.active { background: var(--accent); color: var(--accent-text); }
+
+  /* Форма добавления */
+  .amount-row { display: flex; align-items: baseline; justify-content: center; gap: 6px; }
+  .amount-input {
+    width: 1.6ch; max-width: 80%; border: 0; outline: 0; background: transparent; color: var(--text);
+    font-size: 40px; font-weight: 700; text-align: center;
+  }
+  .amount-input::placeholder { color: var(--hint); opacity: 0.5; }
+  .currency { font-size: 28px; color: var(--hint); font-weight: 600; }
+  .label { color: var(--hint); font-size: 13px; margin: 16px 0 8px; }
+  .cats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .cat {
+    border: 2px solid transparent; background: var(--bg); color: var(--text);
+    border-radius: 14px; padding: 10px 2px 8px; cursor: pointer; font-size: 12px;
+  }
+  .cat .emoji { font-size: 24px; display: block; margin-bottom: 4px; }
+  .cat.active { border-color: var(--accent); }
+  .note-input {
+    width: 100%; border: 0; outline: 0; border-radius: 12px; padding: 12px 14px;
+    background: var(--bg); color: var(--text); font-size: 16px;
+  }
+  .note-input::placeholder { color: var(--hint); }
+  .btn {
+    width: 100%; border: 0; border-radius: 14px; padding: 15px; margin-top: 16px;
+    background: var(--accent); color: var(--accent-text); font-size: 17px; font-weight: 600; cursor: pointer;
+  }
+  .btn:disabled { opacity: 0.4; }
+
+  /* Списки трат */
+  .section-head { display: flex; justify-content: space-between; color: var(--hint); font-size: 13px; margin-bottom: 4px; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .item:first-of-type { border-top: 0; }
+  .icon {
+    width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 20px;
+  }
+  .item .info { flex: 1; min-width: 0; }
+  .item .name { font-weight: 500; }
+  .item .meta { color: var(--hint); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .amt { font-weight: 600; white-space: nowrap; }
+  .del { border: 0; background: transparent; color: var(--hint); font-size: 18px; padding: 4px 6px; cursor: pointer; }
+  .empty { text-align: center; color: var(--hint); padding: 24px 0; }
+
+  /* Отчёт по категориям */
+  .bar-row { padding: 9px 0; }
+  .bar-top { display: flex; justify-content: space-between; margin-bottom: 6px; }
+  .bar-top .pct { color: var(--hint); font-size: 13px; margin-left: 6px; }
+  .bar { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; }
+  .bar div { height: 100%; border-radius: 4px; }
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .stat .v { font-size: 20px; font-weight: 700; }
+  .stat .k { color: var(--hint); font-size: 13px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(80px);
+    background: rgba(0,0,0,0.8); color: #fff; padding: 10px 18px; border-radius: 20px;
+    font-size: 15px; transition: transform 0.25s; pointer-events: none;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="card">
+    <div class="month-nav">
+      <button id="prevMonth" aria-label="Предыдущий месяц">‹</button>
+      <div class="month-title" id="monthTitle"></div>
+      <button id="nextMonth" aria-label="Следующий месяц">›</button>
+    </div>
+    <div class="total">
+      <div class="sum" id="monthTotal">0</div>
+      <div class="sub" id="totalSub"></div>
+    </div>
+    <div class="cur-switch" id="curSwitch"></div>
+    <div class="rate-line" id="rateLine"></div>
+  </div>
+
+  <div class="tabs">
+    <button data-tab="add" class="active">Добавить</button>
+    <button data-tab="history">История</button>
+    <button data-tab="report">Отчёт</button>
+  </div>
+
+  <!-- Вкладка «Добавить» -->
+  <section id="tab-add">
+    <div class="card">
+      <div class="amount-row">
+        <input id="amount" class="amount-input" type="text" inputmode="decimal" placeholder="0" autocomplete="off">
+        <span class="currency">$</span>
+      </div>
+      <div class="conv-hint" id="convHint"></div>
+      <div class="label">Категория</div>
+      <div class="cats" id="cats"></div>
+      <div class="label">Комментарий (необязательно)</div>
+      <input id="note" class="note-input" type="text" maxlength="60" placeholder="Например: обед с коллегами">
+      <button class="btn" id="addBtn" disabled>Добавить</button>
+    </div>
+    <div class="card">
+      <div class="section-head"><span>Сегодня</span><span id="todaySum"></span></div>
+      <div id="todayList"></div>
+    </div>
+  </section>
+
+  <!-- Вкладка «История» -->
+  <section id="tab-history" class="hidden">
+    <div id="historyList"></div>
+  </section>
+
+  <!-- Вкладка «Отчёт» -->
+  <section id="tab-report" class="hidden">
+    <div class="card stats-grid" id="statsGrid"></div>
+    <div class="card" id="reportList"></div>
+  </section>
+
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ================== НАСТРОЙКИ (их можно менять) ==================
+// Все траты вводятся и хранятся в долларах.
+// Остальные валюты — только для показа, по текущему курсу.
+const CURRENCIES = {
+  USD: { sign: "$", digits: 2 },
+  RUB: { sign: "₽", digits: 0 },
+  AMD: { sign: "֏", digits: 0 },
+};
+const CATEGORIES = [
+  { id: "food",      name: "Продукты",    emoji: "🛒", color: "#34c759" },
+  { id: "cafe",      name: "Кафе",        emoji: "☕", color: "#ff9500" },
+  { id: "transport", name: "Такси",       emoji: "🚕", color: "#007aff" },
+  { id: "home",      name: "Дом",         emoji: "🏠", color: "#af52de" },
+  { id: "shop",      name: "Покупки",     emoji: "🛍️", color: "#ff2d55" },
+  { id: "health",    name: "Здоровье",    emoji: "💊", color: "#30b0c7" },
+  { id: "fun",       name: "Досуг",       emoji: "🎉", color: "#ffcc00" },
+  { id: "other",     name: "Другое",      emoji: "📦", color: "#8e8e93" },
+];
+// ==================================================================
+
+const MONTHS = ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
+const $ = (id) => document.getElementById(id);
+// ---------- Валюты и курс ----------
+let rates = { USD: 1 };      // сколько рублей/драмов стоит 1 доллар
+let ratesDate = "";
+let displayCur = "USD";
+try { displayCur = localStorage.getItem("spend_cur") || "USD"; } catch (e) {}
+if (!CURRENCIES[displayCur]) displayCur = "USD";
+
+function formatIn(cur, usd) {
+  const c = CURRENCIES[cur];
+  const value = cur === "USD" ? usd : usd * rates[cur];
+  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: c.digits }).format(value) + " " + c.sign;
+}
+// money() показывает сумму (в долларах) в выбранной валюте
+const money = (usd) => (displayCur === "USD" || rates[displayCur]) ? formatIn(displayCur, usd) : formatIn("USD", usd);
+
+async function loadRates() {
+  const today = new Date().toISOString().slice(0, 10);
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem("spend_rates") || "null"); } catch (e) {}
+  if (cached && cached.date === today) { rates = cached.rates; ratesDate = cached.date; return; }
+
+  // Два бесплатных источника курса: если первый не ответит, берём второй
+  const sources = [
+    async () => {
+      const r = await (await fetch("https://open.er-api.com/v6/latest/USD")).json();
+      return { RUB: r.rates.RUB, AMD: r.rates.AMD };
+    },
+    async () => {
+      const r = await (await fetch("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json")).json();
+      return { RUB: r.usd.rub, AMD: r.usd.amd };
+    },
+  ];
+  for (const source of sources) {
+    try {
+      const got = await source();
+      if (got.RUB > 0 && got.AMD > 0) {
+        rates = { USD: 1, ...got };
+        ratesDate = today;
+        try { localStorage.setItem("spend_rates", JSON.stringify({ date: today, rates })); } catch (e) {}
+        return;
+      }
+    } catch (e) {}
+  }
+  if (cached) { rates = cached.rates; ratesDate = cached.date; }   // нет интернета — старый курс
+}
+const catById = (id) => CATEGORIES.find(c => c.id === id) || CATEGORIES[CATEGORIES.length - 1];
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, ch => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[ch]));
+
+// ---------- Telegram ----------
+const tg = window.Telegram && window.Telegram.WebApp;
+const inTelegram = !!(tg && tg.initData);
+if (tg) { tg.ready(); tg.expand(); }
+const useCloud = inTelegram && tg.isVersionAtLeast && tg.isVersionAtLeast("6.9");
+
+function haptic(type) {
+  try { if (inTelegram && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred(type); } catch (e) {}
+}
+function askConfirm(text) {
+  return new Promise(resolve => {
+    if (inTelegram && tg.isVersionAtLeast("6.2")) tg.showConfirm(text, ok => resolve(ok));
+    else resolve(window.confirm(text));
+  });
+}
+
+// ---------- Хранилище ----------
+// В Telegram траты лежат в облаке Telegram (видны с любого устройства).
+// Если открыть страницу просто в браузере — сохраняются в браузере.
+// Каждый день хранится отдельной записью: ключ "d_20261208" -> список трат.
+const memory = {};
+const store = {
+  getMany(keys) {
+    return new Promise((resolve, reject) => {
+      if (useCloud) {
+        tg.CloudStorage.getItems(keys, (err, values) => err ? reject(err) : resolve(values || {}));
+      } else {
+        const out = {};
+        keys.forEach(k => {
+          try { out[k] = localStorage.getItem("spend_" + k) || ""; }
+          catch (e) { out[k] = memory[k] || ""; }
+        });
+        resolve(out);
+      }
+    });
+  },
+  set(key, value) {
+    return new Promise((resolve, reject) => {
+      if (useCloud) {
+        tg.CloudStorage.setItem(key, value, (err) => err ? reject(err) : resolve());
+      } else {
+        try { localStorage.setItem("spend_" + key, value); } catch (e) { memory[key] = value; }
+        resolve();
+      }
+    });
+  },
+};
+
+const pad = (n) => String(n).padStart(2, "0");
+const dayKey = (y, m, d) => "d_" + y + pad(m + 1) + pad(d);
+const todayKey = () => { const t = new Date(); return dayKey(t.getFullYear(), t.getMonth(), t.getDate()); };
+const daysInMonth = (y, m) => new Date(y, m + 1, 0).getDate();
+const parseList = (raw) => { try { const v = JSON.parse(raw || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+
+// ---------- Состояние ----------
+const now = new Date();
+const state = {
+  year: now.getFullYear(),
+  month: now.getMonth(),
+  days: {},          // ключ дня -> список трат выбранного месяца
+  today: [],         // траты за сегодня
+  category: "food",
+  tab: "add",
+};
+
+async function refresh() {
+  const keys = [];
+  for (let d = 1; d <= daysInMonth(state.year, state.month); d++) keys.push(dayKey(state.year, state.month, d));
+  const tk = todayKey();
+  if (!keys.includes(tk)) keys.push(tk);
+  try {
+    const values = await store.getMany(keys);
+    state.days = {};
+    keys.forEach(k => { state.days[k] = parseList(values[k]); });
+    state.today = state.days[tk];
+  } catch (e) {
+    toast("Не удалось загрузить данные");
+  }
+  render();
+}
+
+// ---------- Действия ----------
+function parseAmount() {
+  const v = parseFloat($("amount").value.replace(/\s/g, "").replace(",", "."));
+  return isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : null;
+}
+
+async function addExpense() {
+  const amount = parseAmount();
+  if (!amount) return;
+  const t = new Date();
+  const key = todayKey();
+  const entry = {
+    id: Date.now().toString(36),
+    a: amount,
+    c: state.category,
+    n: $("note").value.trim(),
+    t: pad(t.getHours()) + ":" + pad(t.getMinutes()),
+  };
+  $("addBtn").disabled = true;
+  try {
+    const current = parseList((await store.getMany([key]))[key]);
+    current.push(entry);
+    const json = JSON.stringify(current);
+    if (json.length > 4000) { toast("Слишком много трат за один день"); return; }
+    await store.set(key, json);
+    $("amount").value = "";
+    $("note").value = "";
+    haptic("success");
+    toast("Добавлено: " + formatIn("USD", amount));
+    state.year = t.getFullYear();   // после добавления показываем текущий месяц
+    state.month = t.getMonth();
+    await refresh();
+  } catch (e) {
+    haptic("error");
+    toast("Ошибка сохранения, попробуй ещё раз");
+  } finally {
+    updateAddButton();
+  }
+}
+
+async function deleteExpense(key, id) {
+  const ok = await askConfirm("Удалить эту трату?");
+  if (!ok) return;
+  try {
+    const list = parseList((await store.getMany([key]))[key]).filter(e => e.id !== id);
+    await store.set(key, list.length ? JSON.stringify(list) : "");
+    haptic("warning");
+    await refresh();
+  } catch (e) {
+    toast("Не удалось удалить");
+  }
+}
+
+// ---------- Отрисовка ----------
+function itemHtml(e, key, withDelete) {
+  const c = catById(e.c);
+  const meta = [e.t, e.n ? escapeHtml(e.n) : ""].filter(Boolean).join(" · ");
+  return `
+    <div class="item">
+      <div class="icon" style="background:${c.color}22">${c.emoji}</div>
+      <div class="info">
+        <div class="name">${c.name}</div>
+        <div class="meta">${meta}</div>
+      </div>
+      <div class="amt">${money(e.a)}</div>
+      ${withDelete ? `<button class="del" data-key="${key}" data-id="${e.id}" aria-label="Удалить">✕</button>` : ""}
+    </div>`;
+}
+
+const sumOf = (list) => list.reduce((s, e) => s + Number(e.a || 0), 0);
+
+function render() {
+  const isCurrent = state.year === now.getFullYear() && state.month === now.getMonth();
+  const monthKeys = Object.keys(state.days)
+    .filter(k => k.startsWith("d_" + state.year + pad(state.month + 1)))
+    .sort().reverse();
+  const all = monthKeys.flatMap(k => state.days[k]);
+  const total = sumOf(all);
+
+  // Шапка
+  $("monthTitle").textContent = MONTHS[state.month] + " " + state.year;
+  $("monthTotal").textContent = money(total);
+  $("totalSub").textContent = isCurrent ? "сегодня: " + money(sumOf(state.today)) : "потрачено за месяц";
+  $("nextMonth").disabled = isCurrent;
+  $("curSwitch").innerHTML = Object.keys(CURRENCIES).map(cur =>
+    `<button data-cur="${cur}" class="${cur === displayCur ? "active" : ""}">${CURRENCIES[cur].sign} ${cur}</button>`).join("");
+  $("rateLine").textContent = rates.RUB
+    ? `1 $ = ${formatIn("RUB", 1)} · ${formatIn("AMD", 1)}` + (ratesDate ? ` (курс на ${ratesDate.split("-").reverse().join(".")})` : "")
+    : "Курс не загрузился — суммы показаны в долларах";
+
+  // Сегодня
+  const todayItems = [...state.today].reverse();
+  $("todaySum").textContent = todayItems.length ? money(sumOf(todayItems)) : "";
+  $("todayList").innerHTML = todayItems.length
+    ? todayItems.map(e => itemHtml(e, todayKey(), true)).join("")
+    : `<div class="empty">Сегодня трат ещё нет</div>`;
+
+  // История
+  const daysWithItems = monthKeys.filter(k => state.days[k].length);
+  $("historyList").innerHTML = daysWithItems.length
+    ? daysWithItems.map(k => {
+        const y = +k.slice(2, 6), m = +k.slice(6, 8) - 1, d = +k.slice(8, 10);
+        const title = new Date(y, m, d).toLocaleDateString("ru-RU", { day: "numeric", month: "long", weekday: "short" });
+        const items = [...state.days[k]].reverse();
+        return `<div class="card">
+          <div class="section-head"><span>${title}</span><span>${money(sumOf(items))}</span></div>
+          ${items.map(e => itemHtml(e, k, true)).join("")}
+        </div>`;
+      }).join("")
+    : `<div class="card"><div class="empty">В этом месяце трат нет</div></div>`;
+
+  // Отчёт
+  const byCat = {};
+  all.forEach(e => { byCat[e.c] = (byCat[e.c] || 0) + Number(e.a || 0); });
+  const rows = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+  const max = rows.length ? rows[0][1] : 1;
+  const daysPassed = isCurrent ? now.getDate() : daysInMonth(state.year, state.month);
+  $("statsGrid").innerHTML = `
+    <div class="stat"><div class="v">${money(total / daysPassed)}</div><div class="k">в среднем в день</div></div>
+    <div class="stat"><div class="v">${all.length}</div><div class="k">записей за месяц</div></div>`;
+  $("reportList").innerHTML = rows.length
+    ? rows.map(([id, sum]) => {
+        const c = catById(id);
+        const pct = Math.round(sum / total * 100);
+        return `<div class="bar-row">
+          <div class="bar-top"><span>${c.emoji} ${c.name}</span><span><b>${money(sum)}</b><span class="pct">${pct}%</span></span></div>
+          <div class="bar"><div style="width:${sum / max * 100}%;background:${c.color}"></div></div>
+        </div>`;
+      }).join("")
+    : `<div class="empty">Нет данных за этот месяц</div>`;
+}
+
+function renderCategories() {
+  $("cats").innerHTML = CATEGORIES.map(c =>
+    `<button class="cat${c.id === state.category ? " active" : ""}" data-cat="${c.id}">
+       <span class="emoji">${c.emoji}</span>${c.name}
+     </button>`).join("");
+}
+
+function updateAddButton() {
+  $("addBtn").disabled = !parseAmount();
+  // поле суммы растёт вместе с числом, чтобы знак валюты стоял рядом
+  $("amount").style.width = (Math.max(1, $("amount").value.length) + 0.6) + "ch";
+  // подсказка: сколько это в рублях и драмах
+  const usd = parseAmount();
+  $("convHint").textContent = usd && rates.RUB ? "≈ " + formatIn("RUB", usd) + " · " + formatIn("AMD", usd) : "";
+}
+
+let toastTimer;
+function toast(text) {
+  const el = $("toast");
+  el.textContent = text;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 1800);
+}
+
+// ---------- События ----------
+$("curSwitch").addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  displayCur = btn.dataset.cur;
+  try { localStorage.setItem("spend_cur", displayCur); } catch (err) {}
+  render();
+});
+$("amount").addEventListener("input", updateAddButton);
+$("amount").addEventListener("keydown", e => { if (e.key === "Enter") addExpense(); });
+$("note").addEventListener("keydown", e => { if (e.key === "Enter") addExpense(); });
+$("addBtn").addEventListener("click", addExpense);
+
+$("cats").addEventListener("click", e => {
+  const btn = e.target.closest(".cat");
+  if (!btn) return;
+  state.category = btn.dataset.cat;
+  renderCategories();
+  try { if (inTelegram && tg.HapticFeedback) tg.HapticFeedback.selectionChanged(); } catch (err) {}
+});
+
+document.querySelector(".tabs").addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  state.tab = btn.dataset.tab;
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("active", b === btn));
+  ["add", "history", "report"].forEach(t => $("tab-" + t).classList.toggle("hidden", t !== state.tab));
+});
+
+document.body.addEventListener("click", e => {
+  const del = e.target.closest(".del");
+  if (del) deleteExpense(del.dataset.key, del.dataset.id);
+});
+
+$("prevMonth").addEventListener("click", () => {
+  state.month--; if (state.month < 0) { state.month = 11; state.year--; }
+  refresh();
+});
+$("nextMonth").addEventListener("click", () => {
+  state.month++; if (state.month > 11) { state.month = 0; state.year++; }
+  refresh();
+});
+
+renderCategories();
+refresh();                                  // сначала показываем траты
+loadRates().then(() => { render(); updateAddButton(); });   // потом подгружаем курс
+</script>
+</body>
+</html>
